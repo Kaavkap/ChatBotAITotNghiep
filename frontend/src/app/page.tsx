@@ -95,6 +95,10 @@ function extractMssvClientSide(email: string): string {
   return match ? match[1] : prefix.toUpperCase();
 }
 
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
+
 function buildPdfCitationUrl(
   docTitle?: string,
   pageNumber?: number,
@@ -105,25 +109,25 @@ function buildPdfCitationUrl(
     fileType?.toLowerCase() === "docx" ||
     trimmed.toLowerCase().endsWith(".docx");
   if (isDocx) {
-    return `http://127.0.0.1:8000/pdfs/${encodeURIComponent(trimmed)}`;
+    return `${API_BASE_URL}/pdfs/${encodeURIComponent(trimmed)}`;
   }
   const safeFile = trimmed.toLowerCase().endsWith(".pdf")
     ? trimmed
     : "quy_che_dao_tao_tdmu_1774.pdf";
   const pageFragment = pageNumber ? `#page=${pageNumber}` : "";
-  return `http://127.0.0.1:8000/pdfs/${encodeURIComponent(
+  return `${API_BASE_URL}/pdfs/${encodeURIComponent(
     safeFile
   )}${pageFragment}`;
 }
 
 function buildDocxPreviewUrl(docTitle?: string): string {
   const trimmed = (docTitle || "").trim();
-  return `http://127.0.0.1:8000/preview-docx/${encodeURIComponent(trimmed)}`;
+  return `${API_BASE_URL}/preview-docx/${encodeURIComponent(trimmed)}`;
 }
 
 function buildExportDocxUrl(sourceFile?: string): string {
   const trimmed = (sourceFile || "").trim() || "quy_che_dao_tao_tdmu_1774.pdf";
-  return `http://127.0.0.1:8000/export-docx/${encodeURIComponent(trimmed)}`;
+  return `${API_BASE_URL}/export-docx/${encodeURIComponent(trimmed)}`;
 }
 
 function stripMarkdownForSpeech(markdownText: string): string {
@@ -394,7 +398,7 @@ export default function HomePage() {
     setIsLoadingHistory(true);
     try {
       const res = await fetch(
-        `http://127.0.0.1:8000/api/chat/history?email=${encodeURIComponent(
+        `${API_BASE_URL}/api/chat/history?email=${encodeURIComponent(
           email
         )}`
       );
@@ -519,7 +523,7 @@ export default function HomePage() {
     setAuthModalError(null);
 
     try {
-      const res = await fetch("http://127.0.0.1:8000/api/auth/google", {
+      const res = await fetch(`${API_BASE_URL}/api/auth/google`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -718,7 +722,7 @@ export default function HomePage() {
         try {
           const wavB64 = await convertAudioBlobToWavBase64(blob);
           const res = await fetch(
-            "http://127.0.0.1:8000/api/speech-to-text",
+            `${API_BASE_URL}/api/speech-to-text`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -910,7 +914,7 @@ export default function HomePage() {
       return cachedUrl;
     }
 
-    const response = await fetch("http://127.0.0.1:8000/api/tts", {
+    const response = await fetch(`${API_BASE_URL}/api/tts`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: cacheKey }),
@@ -1088,7 +1092,7 @@ export default function HomePage() {
     const targetMessageId = msg.backendMessageId || msg.id;
     try {
       await fetch(
-        `http://127.0.0.1:8000/api/messages/${encodeURIComponent(
+        `${API_BASE_URL}/api/messages/${encodeURIComponent(
           targetMessageId
         )}/feedback`,
         {
@@ -1111,7 +1115,7 @@ export default function HomePage() {
 
     try {
       await fetch(
-        `http://127.0.0.1:8000/api/chat/session/${encodeURIComponent(
+        `${API_BASE_URL}/api/chat/session/${encodeURIComponent(
           sessionId
         )}?email=${encodeURIComponent(authUser.email)}`,
         {
@@ -1154,7 +1158,7 @@ export default function HomePage() {
     );
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/chat/ai-reason", {
+      const response = await fetch(`${API_BASE_URL}/api/chat/ai-reason`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1232,7 +1236,7 @@ export default function HomePage() {
     setErrorBanner(null);
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/chat", {
+      const response = await fetch(`${API_BASE_URL}/api/chat`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -1284,14 +1288,14 @@ export default function HomePage() {
     } catch (err: any) {
       const errMessage =
         err?.message ||
-        "Không thể kết nối tới Backend tại http://127.0.0.1:8000/api/chat";
+        `Không thể kết nối tới Backend tại ${API_BASE_URL}/api/chat`;
       setErrorBanner(errMessage);
       setMessages((prev) => [
         ...prev,
         {
           id: `err-${Date.now()}`,
           role: "assistant",
-          content: `⚠️ Không thể kết nối đến máy chủ Backend TDMU (http://127.0.0.1:8000/api/chat). Chi tiết: ${errMessage}`,
+          content: `⚠️ Không thể kết nối đến máy chủ Backend TDMU (${API_BASE_URL}/api/chat). Chi tiết: ${errMessage}`,
           citations: [],
           is_safe: false,
           timestamp: nowStr,

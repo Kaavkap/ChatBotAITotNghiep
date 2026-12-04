@@ -15,6 +15,9 @@ interface TDMUAuthUser {
 }
 
 const ALLOWED_ADMIN_EMAIL = "2224801030361@student.tdmu.edu.vn";
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
 
 interface ActiveDocumentItem {
   file: string;
@@ -78,7 +81,7 @@ export default function AdminDashboardPage() {
     setIsLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch("http://127.0.0.1:8000/api/admin/analytics", {
+      const res = await fetch(`${API_BASE_URL}/api/admin/analytics`, {
         headers: {
           "X-User-Email": userEmail,
         },
@@ -92,7 +95,7 @@ export default function AdminDashboardPage() {
     } catch (err: any) {
       setErrorMsg(
         err?.message ||
-          "Không thể kết nối tới Backend tại http://127.0.0.1:8000/api/admin/analytics"
+          `Không thể kết nối tới Backend tại ${API_BASE_URL}/api/admin/analytics`
       );
     } finally {
       setIsLoading(false);
@@ -144,7 +147,7 @@ export default function AdminDashboardPage() {
       if (selectedFile) {
         const formData = new FormData();
         formData.append("file", selectedFile);
-        response = await fetch("http://127.0.0.1:8000/api/ingest", {
+        response = await fetch(`${API_BASE_URL}/api/ingest`, {
           method: "POST",
           headers: {
             "X-User-Email": authUser.email,
@@ -152,7 +155,7 @@ export default function AdminDashboardPage() {
           body: formData,
         });
       } else {
-        response = await fetch("http://127.0.0.1:8000/api/ingest", {
+        response = await fetch(`${API_BASE_URL}/api/ingest`, {
           method: "POST",
           headers: {
             "X-User-Email": authUser.email,
