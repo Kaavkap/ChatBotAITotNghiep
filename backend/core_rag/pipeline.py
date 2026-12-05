@@ -586,7 +586,7 @@ def _infer_consistent_verdict_from_reasoning(
     return current_verdict
 
 
-def format_ollama_analytical_output(raw_text: str) -> str:
+def format_ollama_analytical_output(raw_text: str, scenario: str = "") -> str:
     """
     Hậu xử lý phản hồi từ Ollama (`/api/chat/ai-reason`):
     1. Loại bỏ `<think>...</think>`, lọc bỏ mọi chữ Hán (CJK) rò rỉ và chuyển đổi LaTeX thô sang toán học chữ thuần (`a/b`, `≈`).
@@ -736,34 +736,77 @@ def format_ollama_analytical_output(raw_text: str) -> str:
         reasoning_body,
         flags=re.IGNORECASE,
     ).strip()
-    raw_verdict = _clean_malformed_reasoning_tags(raw_verdict)
-
-    # Chuẩn hóa giá trị Kết luận trực diện (Có / Không kèm giải thích ngắn nếu có)
-    raw_verdict_clean = re.sub(r"^\*{1,2}|\*{1,2}$", "", raw_verdict).strip()
-    raw_verdict_clean = _infer_consistent_verdict_from_reasoning(
-        reasoning_body=reasoning_body,
-        current_verdict=raw_verdict_clean,
-    )
-    if not raw_verdict_clean:
-        # Suy luận từ nội dung nếu mô hình quên dòng VERDICT
-        if re.search(
-            r"\b(?:không\s+bị|không\s+được|không\s+đủ|chưa\s+đủ|không\s+thuộc\s+diện)\b",
+    # Gỡ bỏ các cụm tiền tố tính toán thô bị mô hình 3B sao chép ở ngay đầu Bước 1
+    reasoning_body = re.sub(
+        r"^\s*\[Dữ\s*liệu\s*tính\s*toán\s*hỗ\s*trợ\s*:[^\]]*\]\s*",
+        "",
+        reasoning_body,
+        flags=re.IGNORECASE,
+    ).strip()
+    reasoning_body = re.sub(
+        r"^[\d,\.\s/%><=]+(?:Hơn\s*5%|VƯỢT\s*QUÁ\s*5%|LỚN\s*HƠN\s*5%|tương\s*ứng\s*với\s*\d+\s*tín\s*chỉ|kích\s*hoạt\s*điều\s*kiện\s*hạ\s*01\s*bậc\s*tốt\s*nghiệp)[\s\S]*?(?=(?:Tổng\s+cộng|Sinh\s+viên|Theo|Vì|GPA|Khối\s+lượng))",
+        "",
+        reasoning_body,
+        flags=re.IGNORECASE,
+    ).strip()
+    for _ in range(4):
+        updated = re.sub(
+            r"^\s*(?:"
+            r"\d+(?:[.,]\d+)?\s*[/÷]\s*\d+(?:[.,]\d+)?\s*[=≈]\s*\d+(?:[.,]\d+)?\s*%(?:\s*[><≤≥]=?\s*\d+(?:[.,]\d+)?\s*%)?|"
+            r"\d+(?:[.,]\d+)?\s*%\s*(?:LỚN\s+HƠN|NHỎ\s+HƠN(?:\s+HOẶC\s+BẰNG)?)\s*\d+(?:[.,]\d+)?\s*%|"
+            r"\d+(?:[.,]\d+)?\s*[×x*]\s*\d+(?:[.,]\d+)?\s*%\s*[=≈]\s*\d+(?:[.,]\d+)?\s*(?:tín\s*chỉ|tc)"
+            r")\s*[.,;:\-–—]*\s*",
+            "",
             reasoning_body,
             flags=re.IGNORECASE,
-        ):
-            raw_verdict_clean = "Không"
-        else:
-            raw_verdict_clean = "Có"
+        ).strip()
+        if updated == reasoning_body:
+            break
+        reasoning_body = updated
+    raw_verdict = _clean_malformed_reasoning_tags(raw_verdict)
 
-    # Chuẩn hóa chữ đầu "Không" hoặc "Có" nổi bật
+    # Chuẩn hóa giá trị Kết luận trực diện: BẮT BUỘC chỉ là đúng 1 từ "Có" hoặc "Không" (không kèm câu dài)
+    raw_verdict_clean = re.sub(r"^\*{1,2}|\*{1,2}$", "", raw_verdict).strip()
+    strict_verdict = ""
     if re.match(r"^không\b", raw_verdict_clean, flags=re.IGNORECASE):
-        rest = re.sub(r"^không[\s,.\-–:]*", "", raw_verdict_clean, flags=re.IGNORECASE).strip()
-        verdict_display = f"**Không** — {rest}" if rest else "**Không**"
+        strict_verdict = "Không"
     elif re.match(r"^có\b", raw_verdict_clean, flags=re.IGNORECASE):
-        rest = re.sub(r"^có[\s,.\-–:]*", "", raw_verdict_clean, flags=re.IGNORECASE).strip()
-        verdict_display = f"**Có** — {rest}" if rest else "**Có**"
+        strict_verdict = "Có"
+
+    reasoning_sentences = [
+        s.strip()
+        for s in re.split(r"[\.\!\?\n\r]+", reasoning_body)
+        if s.strip()
+    ]
+    last_reasoning_sentence = (
+        reasoning_sentences[-1] if reasoning_sentences else reasoning_body
+    )
+
+    if strict_verdict:
+        # Áp dụng kiểm tra tính nhất quán với câu kết luận cuối cùng của reasoning
+        consistent = _infer_consistent_verdict_from_reasoning(
+            reasoning_body=reasoning_body,
+            current_verdict=strict_verdict,
+        )
+        strict_verdict = (
+            "Không" if re.match(r"^không\b", consistent, flags=re.IGNORECASE) else "Có"
+        )
     else:
-        verdict_display = f"**{raw_verdict_clean}**"
+        # Nếu mô hình quên VERDICT hoặc không bắt đầu bằng Có/Không -> CHỈ suy luận từ CÂU CUỐI CÙNG của reasoning
+        disqualify_pattern = (
+            r"\b(?:không\s+được|không\s+đủ|không\s+bị|chưa\s+đủ|không\s+đạt|"
+            r"bị\s+giảm\s+hạng|bị\s+hạ\s+bậc|bị\s+cảnh\s+báo|bị\s+buộc\s+thôi\s+học|"
+            r"vượt\s+quá\s*5\s*%)\b|(?<!không\s)\bvi\s+phạm\b"
+        )
+        eligible_pattern = (
+            r"\b(?:được\s+xếp\s+(?:loại|hạng)|đủ\s+điều\s+kiện|không\s+vi\s+phạm)\b"
+        )
+        if re.search(disqualify_pattern, last_reasoning_sentence, flags=re.IGNORECASE):
+            strict_verdict = "Không"
+        elif re.search(eligible_pattern, last_reasoning_sentence, flags=re.IGNORECASE):
+            strict_verdict = "Có"
+        else:
+            strict_verdict = "Không"
 
     if not advice_body:
         advice_body = (
@@ -773,6 +816,52 @@ def format_ollama_analytical_output(raw_text: str) -> str:
 
     if not reasoning_body:
         reasoning_body = cleaned
+
+    # TẦNG OVERRIDE PHÂN CỰC TẤT ĐỊNH CUỐI CÙNG (chạy sau cùng ngay trước khi ghép Markdown):
+    if scenario:
+        combined_check_text = f"{reasoning_body}\n{advice_body}".lower()
+        disqualification_keywords = (
+            "vượt quá 5%",
+            "hạ 01 bậc",
+            "hạ 1 bậc",
+            "giảm hạng",
+            "giảm 01 bậc",
+            "giảm 1 bậc",
+            "rơi vào trường hợp (a)",
+            "bị cảnh báo",
+            "bị buộc thôi học",
+            "không đủ điều kiện",
+            "không được xếp loại",
+            "vi phạm điều kiện",
+        )
+        is_disqualified = any(kw in combined_check_text for kw in disqualification_keywords)
+
+        scenario_lower = scenario.lower()
+        positive_eligibility_keywords = (
+            "có được",
+            "đủ điều kiện",
+            "được xếp loại",
+            "được xét",
+            "được nhận",
+        )
+        penalty_keywords = (
+            "có bị",
+            "bị cảnh báo",
+            "bị buộc thôi học",
+            "bị giảm hạng",
+            "có vi phạm",
+        )
+        is_positive_eligibility_q = any(
+            kw in scenario_lower for kw in positive_eligibility_keywords
+        )
+        is_penalty_q = any(kw in scenario_lower for kw in penalty_keywords)
+
+        if is_positive_eligibility_q and is_disqualified:
+            strict_verdict = "Không"
+        elif is_penalty_q and is_disqualified:
+            strict_verdict = "Có"
+
+    verdict_display = f"**{strict_verdict}**"
 
     assembled = (
         f"- **Kết luận trực diện:** {verdict_display}\n"
@@ -1394,12 +1483,12 @@ class AcademicRAGPipeline:
 
         target_scenario = (custom_prompt or "").strip()
 
-        # Khi người dùng nhập câu hỏi tình huống mới (`custom_prompt`), thực hiện truy vấn Hybrid Search + Re-rank
-        # trên chính `custom_prompt` để lấy các điều khoản liên quan trực tiếp (ví dụ: hỏi về "cảnh báo học vụ" Điều 23
-        # ngay dưới tin nhắn về "xếp hạng tốt nghiệp" Điều 28), sau đó ưu tiên ghép lên đầu danh sách citations.
+        # Khi người dùng nhập câu hỏi tình huống độc lập (`custom_prompt`), CHỈ truy xuất các chunk liên quan
+        # trực tiếp tới `custom_prompt` (KHÔNG ghép trộn citations của tin nhắn cha để tránh nhiễu điều khoản cũ).
         effective_citations: List[Dict[str, Any]] = []
         seen_citation_keys: set[str] = set()
         effective_base_answer = base_answer
+        used_fresh_custom_retrieval = False
 
         if target_scenario:
             try:
@@ -1423,12 +1512,7 @@ class AcademicRAGPipeline:
                         expanded_queries=follow_up_expanded,
                     )
                     if follow_up_synthesized.answer:
-                        effective_base_answer = (
-                            f"{follow_up_synthesized.answer}\n\n"
-                            f"--- Nội dung tham khảo từ câu trả lời trước ---\n{base_answer}"
-                            if base_answer
-                            else follow_up_synthesized.answer
-                        )
+                        effective_base_answer = follow_up_synthesized.answer
                     for cit_item in follow_up_synthesized.citations:
                         cit_dict = (
                             cit_item.model_dump()
@@ -1442,18 +1526,22 @@ class AcademicRAGPipeline:
                         if dedup_key not in seen_citation_keys:
                             seen_citation_keys.add(dedup_key)
                             effective_citations.append(cit_dict)
+                    if effective_citations:
+                        used_fresh_custom_retrieval = True
             except Exception as retrieve_exc:
                 print(f"[!] Cảnh báo truy xuất bổ sung cho custom_prompt ({retrieve_exc})")
 
-        for cit in citations or []:
-            cit_dict = cit.model_dump() if hasattr(cit, "model_dump") else dict(cit)
-            dedup_key = (
-                f"{cit_dict.get('document_name') or cit_dict.get('source_file')}|"
-                f"{cit_dict.get('article')}|{cit_dict.get('clause')}|{cit_dict.get('page_number')}"
-            )
-            if dedup_key not in seen_citation_keys:
-                seen_citation_keys.add(dedup_key)
-                effective_citations.append(cit_dict)
+        # Chỉ dùng citations của tin nhắn cha khi KHÔNG có custom_prompt (hoặc truy xuất mới không tìm thấy chunk nào)
+        if not used_fresh_custom_retrieval:
+            for cit in citations or []:
+                cit_dict = cit.model_dump() if hasattr(cit, "model_dump") else dict(cit)
+                dedup_key = (
+                    f"{cit_dict.get('document_name') or cit_dict.get('source_file')}|"
+                    f"{cit_dict.get('article')}|{cit_dict.get('clause')}|{cit_dict.get('page_number')}"
+                )
+                if dedup_key not in seen_citation_keys:
+                    seen_citation_keys.add(dedup_key)
+                    effective_citations.append(cit_dict)
 
         citation_blocks: List[str] = []
         for idx, cit in enumerate(effective_citations[:8], start=1):
@@ -1475,7 +1563,7 @@ class AcademicRAGPipeline:
         )
 
         effective_question = (
-            f"Câu hỏi / Tình huống cụ thể cần phân tích của sinh viên: {target_scenario}\n(Ngữ cảnh câu hỏi trước đó: {question})"
+            f"Câu hỏi / Tình huống cụ thể cần phân tích của sinh viên: {target_scenario}"
             if target_scenario
             else f"Câu hỏi cần phân tích & kết luận Có/Không hoặc giải thích chi tiết: {question}"
         )
@@ -1486,7 +1574,7 @@ class AcademicRAGPipeline:
             "1. Đọc kỹ [NỘI DUNG QUY CHẾ ĐÃ TRÍCH XUẤT] và [CÁC TRÍCH DẪN ĐIỀU KHOẢN GỐC] được cung cấp.\n"
             "2. Thực hiện đối chiếu số liệu và tính toán từng bước TRƯỚC KHI đưa ra kết luận Có/Không, theo đúng định dạng đầu ra bắt buộc sau đây:\n"
             "   - Đầu tiên, viết toàn bộ phần đối chiếu điều khoản và phép tính số học vào bên trong cặp thẻ `<reasoning>...</reasoning>`.\n"
-            "     + QUY TẮC TOÁN HỌC BẮT BUỘC: Chỉ sử dụng chữ thuần dễ đọc như `7 / 120 = 5,83% > 5%` hoặc `120 × 5% = 6 tín chỉ`. TUYỆT ĐỐI KHÔNG dùng ký hiệu LaTeX như `\\frac`, `\\(`, `\\)`, `\\[`, `\\]` hay `\\approx`.\n"
+            "     + QUY TẮC TOÁN HỌC & SO SÁNH SỐ THẬP PHÂN BẮT BUỘC: So sánh số thập phân thật chính xác (ví dụ: 5,83% LỚN HƠN 5%, KHÔNG phải nhỏ hơn 5%; nếu A / B > 0,05 tức là VƯỢT QUÁ 5% và kích hoạt điều kiện hạ 01 bậc tốt nghiệp). Chỉ sử dụng chữ thuần dễ đọc như `7 / 120 = 5,83% > 5%` hoặc `120 × 5% = 6 tín chỉ`. TUYỆT ĐỐI KHÔNG dùng ký hiệu LaTeX như `\\frac`, `\\(`, `\\)`, `\\[`, `\\]` hay `\\approx`.\n"
             "     + Trong thẻ `<reasoning>`, chỉ đối chiếu và tính toán, kết thúc bằng 1 câu khẳng định rõ kết quả đối với câu hỏi của sinh viên, chưa viết dòng VERDICT.\n"
             "   - Ngay sau thẻ `</reasoning>`, xuống dòng và xuất đúng dòng `VERDICT: Có` hoặc `VERDICT: Không`.\n"
             "     + QUY TẮC VERDICT BẮT BUỘC: `VERDICT` phải trả lời TRỰC TIẾP đúng câu hỏi tiếng Việt của người dùng:\n"
@@ -1519,7 +1607,10 @@ class AcademicRAGPipeline:
                 ],
             )
             raw_content = (completion.choices[0].message.content or "").strip()
-            cleaned_reasoning = format_ollama_analytical_output(raw_content)
+            cleaned_reasoning = format_ollama_analytical_output(
+                raw_content,
+                scenario=target_scenario or question,
+            )
             if not cleaned_reasoning:
                 cleaned_reasoning = (
                     "Không nhận được nội dung phân tích từ mô hình AI cục bộ. Vui lòng thử lại."

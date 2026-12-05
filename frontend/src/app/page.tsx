@@ -2129,35 +2129,6 @@ export default function HomePage() {
                                     Ollama Local AI
                                   </span>
                                 </div>
-                                <button
-                                  type="button"
-                                  disabled={Boolean(msg.isReasoningLoading)}
-                                  onClick={() =>
-                                    handleTriggerAiReasoning(
-                                      msg,
-                                      prevUserQuestion,
-                                      false
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-bold text-xs shadow-xs transition-all disabled:opacity-50"
-                                >
-                                  <svg
-                                    className="w-3.5 h-3.5 shrink-0"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2.2"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                  >
-                                    <path d="M12 3l1.912 5.813a2 2 0 001.275 1.275L21 12l-5.813 1.912a2 2 0 00-1.275 1.275L12 21l-1.912-5.813a2 2 0 00-1.275-1.275L3 12l5.813-1.912a2 2 0 001.275-1.275L12 3z" />
-                                  </svg>
-                                  <span>
-                                    {msg.isReasoningLoading
-                                      ? "Đang suy luận bằng AI cục bộ..."
-                                      : "Phân tích & Trả lời Có/Không bằng AI"}
-                                  </span>
-                                </button>
                               </div>
 
                               {/* Ô nhập tình huống cụ thể hoặc câu hỏi Có/Không đối chiếu trực tiếp với trích dẫn */}
@@ -2174,7 +2145,7 @@ export default function HomePage() {
                                   onKeyDown={(e) => {
                                     if (
                                       e.key === "Enter" &&
-                                      (customAiPrompts[msg.id] || "").trim()
+                                      !msg.isReasoningLoading
                                     ) {
                                       e.preventDefault();
                                       handleTriggerAiReasoning(
@@ -2185,15 +2156,12 @@ export default function HomePage() {
                                     }
                                   }}
                                   disabled={Boolean(msg.isReasoningLoading)}
-                                  placeholder="Nhập tình huống cụ thể hoặc câu hỏi Có/Không (VD: GPA 1.9 năm 2 có bị cảnh báo không?)..."
+                                  placeholder="Nhập tình huống cụ thể (hoặc để trống và bấm nút bên phải để AI phân tích câu hỏi trên)..."
                                   className="flex-1 rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none disabled:opacity-60"
                                 />
                                 <button
                                   type="button"
-                                  disabled={
-                                    Boolean(msg.isReasoningLoading) ||
-                                    !(customAiPrompts[msg.id] || "").trim()
-                                  }
+                                  disabled={Boolean(msg.isReasoningLoading)}
                                   onClick={() =>
                                     handleTriggerAiReasoning(
                                       msg,
@@ -2201,9 +2169,13 @@ export default function HomePage() {
                                       true
                                     )
                                   }
-                                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-300 font-bold text-xs transition-colors disabled:opacity-50 shrink-0"
+                                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-bold text-xs shadow-xs transition-all disabled:opacity-50 shrink-0"
                                 >
-                                  <span>Hỏi AI tình huống này</span>
+                                  <span>
+                                    {msg.isReasoningLoading
+                                      ? "Đang suy luận..."
+                                      : "Hỏi AI tình huống này"}
+                                  </span>
                                   <svg
                                     className="w-3.5 h-3.5 shrink-0"
                                     viewBox="0 0 24 24"
